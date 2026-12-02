@@ -683,6 +683,23 @@ function NavIcon({ name }: { name: ActiveTab }) {
   );
 }
 
+function TrashIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 5v6m4-6v6" />
+    </svg>
+  );
+}
+
 export default function Home() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [loggedInUser, setLoggedInUser] = useState<LoggedInUser | null>(null);
@@ -1350,6 +1367,10 @@ export default function Home() {
   }
 
   async function deleteCustomer(customerToDelete: Customer) {
+    if (!window.confirm("Are you sure you want to delete this customer permanently?")) {
+      return;
+    }
+
     if (!customerToDelete._id) {
       setCustomerError("This customer is missing its database ID. Refresh and try again.");
       return;
@@ -1774,7 +1795,7 @@ export default function Home() {
   }
 
   async function deleteInvoice(invoiceId: string) {
-    if (!window.confirm("Are you sure you want to delete this invoice?")) {
+    if (!window.confirm("Are you sure you want to delete this invoice permanently?")) {
       return;
     }
 
@@ -2877,8 +2898,8 @@ export default function Home() {
                           </button>
                         </div>
 
-                        <div className="rounded-md border border-gray-200">
-                          <table className="w-full table-fixed border-collapse text-left text-sm">
+                        <div className="overflow-x-auto rounded-md border border-gray-200">
+                          <table className="w-full min-w-[960px] table-fixed border-collapse text-left text-sm">
                             <thead className="bg-gray-50 text-gray-500">
                               <tr>
                                 {[
@@ -2890,6 +2911,7 @@ export default function Home() {
                                   "WT.",
                                   "PCS",
                                   "AMOUNT",
+                                  "ACTIONS",
                                 ].map(
                                   (heading) => (
                                     <th
@@ -3045,6 +3067,7 @@ export default function Home() {
                                     className="w-full min-w-0 rounded-md border border-gray-300 px-1.5 py-2 text-xs outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                                   />
                                 </td>
+                                <td className="px-2 py-2" />
                               </tr>
                               {dockets.map((docket, index) => (
                                 <tr key={`${docket.docketNo}-${index}`} className="text-gray-600">
@@ -3059,6 +3082,24 @@ export default function Home() {
                                   <td className="px-3 py-3">{docket.pieces}</td>
                                   <td className="whitespace-nowrap px-3 py-3 text-right">
                                     {formatCurrency(docket.amount)}
+                                  </td>
+                                  <td className="px-2 py-2 text-center">
+                                    <button
+                                      type="button"
+                                      aria-label={`Remove docket ${docket.docketNo}`}
+                                      title={`Remove docket ${docket.docketNo}`}
+                                      onClick={() =>
+                                        setDockets((currentDockets) =>
+                                          currentDockets.filter(
+                                            (_, docketIndex) => docketIndex !== index,
+                                          ),
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-red-500 transition hover:text-red-700"
+                                    >
+                                      <TrashIcon />
+                                      Remove
+                                    </button>
                                   </td>
                                 </tr>
                               ))}
@@ -3408,8 +3449,11 @@ export default function Home() {
                                     <button
                                       type="button"
                                       onClick={() => deleteInvoice(invoice._id)}
-                                      className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50"
+                                      aria-label={`Delete invoice ${invoice.invoiceNo}`}
+                                      title={`Delete invoice ${invoice.invoiceNo}`}
+                                      className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-500 transition hover:bg-red-50 hover:text-red-700"
                                     >
+                                      <TrashIcon />
                                       Delete
                                     </button>
                                   </div>
@@ -3511,8 +3555,11 @@ export default function Home() {
                                   <button
                                     type="button"
                                     onClick={() => deleteCustomer(customer)}
-                                    className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50"
+                                    aria-label={`Delete customer ${customer.name}`}
+                                    title={`Delete customer ${customer.name}`}
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-500 transition hover:bg-red-50 hover:text-red-700"
                                   >
+                                    <TrashIcon />
                                     Delete
                                   </button>
                                 </td>
