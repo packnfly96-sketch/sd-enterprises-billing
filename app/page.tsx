@@ -12,6 +12,7 @@ import QRCode from "react-qr-code";
 import Select, { type StylesConfig } from "react-select";
 import { useReactToPrint } from "react-to-print";
 import * as XLSX from "xlsx";
+import { isCompanyProfile, type CompanyProfile } from "@/lib/company-profile";
 import { cities } from "../data/cities";
 import {
   Area,
@@ -172,6 +173,7 @@ type SavedInvoice = {
   paymentStatus: string;
   terms: string;
   gstInclusive?: boolean;
+  companySnapshot?: CompanyProfile;
 };
 
 type MongoInvoice = {
@@ -194,6 +196,7 @@ type MongoInvoice = {
   customer: Customer;
   terms: string;
   gstInclusive: boolean;
+  companySnapshot?: CompanyProfile;
 };
 
 type ActiveTab =
@@ -262,6 +265,35 @@ const defaultCompanySettings: CompanySettings = {
   ifscCode: "",
   branchName: "",
 };
+
+function toCompanyProfile(settings: CompanySettings): CompanyProfile {
+  return {
+    companyName: settings.name,
+    gstin: settings.gstin,
+    address: settings.address,
+    city: settings.city,
+    state: settings.state,
+    pincode: settings.pincode,
+    phone: settings.phone,
+    email: settings.email,
+    logo: settings.logo,
+    signature: settings.signature,
+    upiId: settings.upiId,
+    bankName: settings.bankName,
+    accountNumber: settings.accountNumber,
+    ifscCode: settings.ifscCode,
+    branchName: settings.branchName,
+  };
+}
+
+function toCompanySettings(profile: CompanyProfile): CompanySettings {
+  const { companyName, ...details } = profile;
+  return {
+    ...defaultCompanySettings,
+    ...details,
+    name: companyName,
+  };
+}
 
 function getDefaultInvoiceTerms(city: string) {
   const jurisdiction = city.trim() || "[Your Company City]";
@@ -502,29 +534,6 @@ function isCustomer(value: unknown): value is Customer {
   );
 }
 
-function isCompanySettings(value: unknown): value is CompanySettings {
-  if (typeof value !== "object" || value === null) return false;
-  const settings = value as Record<string, unknown>;
-
-  return [
-    "name",
-    "gstin",
-    "phone",
-    "email",
-    "address",
-    "city",
-    "state",
-    "pincode",
-    "logo",
-    "bankName",
-    "accountNumber",
-    "ifscCode",
-    "branchName",
-  ].every((field) => typeof settings[field] === "string") &&
-    (settings.upiId === undefined || typeof settings.upiId === "string") &&
-    (settings.signature === undefined || typeof settings.signature === "string");
-}
-
 function isCourierPartner(value: unknown): value is CourierPartner {
   if (typeof value !== "object" || value === null) return false;
   const partner = value as Record<string, unknown>;
@@ -593,7 +602,8 @@ function isMongoInvoice(value: unknown): value is MongoInvoice {
     typeof invoice.status === "string" &&
     typeof invoice.paymentStatus === "string" &&
     typeof invoice.terms === "string" &&
-    typeof invoice.gstInclusive === "boolean"
+    typeof invoice.gstInclusive === "boolean" &&
+    (invoice.companySnapshot === undefined || isCompanyProfile(invoice.companySnapshot))
   );
 }
 
@@ -616,6 +626,7 @@ function toSavedInvoice(invoice: MongoInvoice): SavedInvoice {
     paymentStatus: invoice.paymentStatus,
     terms: invoice.terms,
     gstInclusive: invoice.gstInclusive,
+    companySnapshot: invoice.companySnapshot,
   };
 }
 
@@ -749,6 +760,7 @@ export default function Home() {
   const [customerError, setCustomerError] = useState("");
   const [companySettings, setCompanySettings] =
     useState<CompanySettings>(defaultCompanySettings);
+  const [hasLoadedCompanyProfile, setHasLoadedCompanyProfile] = useState(false);
   const [settingsError, setSettingsError] = useState("");
   const [settingsSuccess, setSettingsSuccess] = useState("");
   const [initialInvoiceDates] = useState(getInvoiceDateDefaults);
@@ -846,7 +858,12 @@ export default function Home() {
   const { subtotal, cgstTotal, sgstTotal, igstTotal } = invoiceTotals;
   const totalGst = cgstTotal + sgstTotal + igstTotal;
   const grandTotal = invoiceTotals.totalAmount;
-  const printCompanySettings = { ...defaultCompanySettings, ...companySettings };
+  const printCompanySettings = {
+    ...defaultCompanySettings,
+    ...(selectedPrintInvoice?.companySnapshot
+      ? toCompanySettings(selectedPrintInvoice.companySnapshot)
+      : companySettings),
+  };
   const printConsignments = selectedPrintInvoice?.consignments ?? [];
   const printInvoiceType = selectedPrintInvoice?.invoiceType ?? "GST";
   const printGstType = selectedPrintInvoice?.gstType ?? "IGST";
@@ -903,23 +920,8 @@ export default function Home() {
           console.error("Saved courier partner data in localStorage is not an array.");
         }
       }
-      const storedCompanySettings = localStorage.getItem("agc_company_settings");
-      if (storedCompanySettings) {
-        const parsedSettings: unknown = JSON.parse(storedCompanySettings);
-        if (isCompanySettings(parsedSettings)) {
-          setCompanySettings({
-            ...defaultCompanySettings,
-            ...parsedSettings,
-            signature: parsedSettings.signature ?? "",
-            upiId: parsedSettings.upiId ?? "",
-          });
-        } else {
-          console.error("Saved company settings in localStorage have an invalid format.");
-        }
-      }
-
     } catch (error) {
-      console.error("Could not read saved account or company settings from localStorage.", error);
+      console.error("Could not read saved courier partners from localStorage.", error);
     }
   }, []);
 
@@ -961,6 +963,59 @@ export default function Home() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    setCompanySettings(defaultCompanySettings);
+    setHasLoadedCompanyProfile(false);
+    setSettingsError("");
+
+    if (!loggedInUser) {
+      return () => {
+        active = false;
+      };
+    }
+
+    async function loadCompanyProfile() {
+      try {
+        const response = await fetch("/api/users/company");
+        const result: unknown = await response.json();
+        if (!response.ok) {
+          const message =
+            typeof result === "object" &&
+            result !== null &&
+            typeof (result as Record<string, unknown>).error === "string"
+              ? (result as Record<string, string>).error
+              : "Could not load company profile.";
+          throw new Error(message);
+        }
+
+        const profile =
+          typeof result === "object" && result !== null
+            ? (result as Record<string, unknown>).companyProfile
+            : undefined;
+        if (profile !== null && !isCompanyProfile(profile)) {
+          throw new Error("The company profile API returned invalid data.");
+        }
+
+        if (active) {
+          setCompanySettings(profile ? toCompanySettings(profile) : defaultCompanySettings);
+          setHasLoadedCompanyProfile(true);
+        }
+      } catch (error) {
+        if (!active) return;
+        console.error("Could not load company profile.", error);
+        setSettingsError(
+          error instanceof Error ? error.message : "Could not load company profile.",
+        );
+      }
+    }
+
+    void loadCompanyProfile();
+    return () => {
+      active = false;
+    };
+  }, [loggedInUser]);
 
   useEffect(() => {
     let active = true;
@@ -1480,20 +1535,45 @@ export default function Home() {
     reader.readAsDataURL(file);
   }
 
-  function saveCompanySettings(event: FormEvent<HTMLFormElement>) {
+  async function saveCompanySettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     try {
-      localStorage.setItem("agc_company_settings", JSON.stringify(companySettings));
-    } catch (error) {
-      console.error("Could not save company settings to localStorage.", error);
-      setSettingsError("Settings could not be saved. Check browser storage and try again.");
-      setSettingsSuccess("");
-      return;
-    }
+      const response = await fetch("/api/users/company", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ companyProfile: toCompanyProfile(companySettings) }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        const message =
+          typeof result === "object" &&
+          result !== null &&
+          typeof (result as Record<string, unknown>).error === "string"
+            ? (result as Record<string, string>).error
+            : "Settings could not be saved.";
+        throw new Error(message);
+      }
 
-    setSettingsError("");
-    setSettingsSuccess("Company profile and bank details saved successfully.");
+      const profile =
+        typeof result === "object" && result !== null
+          ? (result as Record<string, unknown>).companyProfile
+          : null;
+      if (!isCompanyProfile(profile)) {
+        throw new Error("The company profile API returned invalid data.");
+      }
+
+      setCompanySettings(toCompanySettings(profile));
+      setHasLoadedCompanyProfile(true);
+      setSettingsError("");
+      setSettingsSuccess("Company profile and bank details saved successfully.");
+    } catch (error) {
+      console.error("Could not save company profile.", error);
+      setSettingsError(
+        error instanceof Error ? error.message : "Settings could not be saved. Please try again.",
+      );
+      setSettingsSuccess("");
+    }
   }
 
   function saveAccountSecurity(event: FormEvent<HTMLFormElement>) {
@@ -1581,6 +1661,13 @@ export default function Home() {
   }
 
   async function createInvoice() {
+    if (!hasLoadedCompanyProfile) {
+      setInvoiceError(
+        "Company profile is unavailable. Load or save your company settings before creating an invoice.",
+      );
+      return;
+    }
+
     if (!selectedCustomerRecord) {
       setInvoiceError("Select a customer before creating the invoice.");
       return;
@@ -1650,6 +1737,8 @@ export default function Home() {
       status: invoiceStatus,
       paymentStatus,
       customer: { ...selectedCustomerRecord },
+      companySnapshot:
+        existingInvoice?.companySnapshot ?? toCompanyProfile(companySettings),
       terms: invoiceTerms,
       gstInclusive: true,
     };

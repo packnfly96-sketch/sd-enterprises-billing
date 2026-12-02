@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isCompanyProfile } from "@/lib/company-profile";
 import { getSessionUser } from "@/lib/auth";
 import connectToDatabase from "@/lib/mongodb";
 import Invoice from "@/models/Invoice";
@@ -25,6 +26,7 @@ function isInvoicePayload(value: unknown): value is Record<string, unknown> {
     Array.isArray(invoice.consignments) &&
     typeof invoice.customer === "object" &&
     invoice.customer !== null &&
+    (invoice.companySnapshot === undefined || isCompanyProfile(invoice.companySnapshot)) &&
     (invoice.createdBy === undefined || typeof invoice.createdBy === "string")
   );
 }

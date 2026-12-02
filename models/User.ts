@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType } from "mongoose";
+import companyProfileSchema from "@/models/companyProfileSchema";
 
 const userSchema = new Schema(
   {
@@ -10,6 +11,10 @@ const userSchema = new Schema(
       enum: ["admin", "sub-user"],
       default: "sub-user",
       required: true,
+    },
+    companyProfile: {
+      type: companyProfileSchema,
+      default: () => ({}),
     },
   },
   { timestamps: true },

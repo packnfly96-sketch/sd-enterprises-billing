@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType } from "mongoose";
+import companyProfileSchema from "@/models/companyProfileSchema";
 
 const consignmentSchema = new Schema(
   {
@@ -53,6 +54,7 @@ const invoiceSchema = new Schema(
     paymentStatus: { type: String, required: true },
     consignments: { type: [consignmentSchema], required: true, default: [] },
     customer: { type: customerSnapshotSchema, required: true },
+    companySnapshot: { type: companyProfileSchema, default: undefined },
     terms: { type: String, required: true, default: "" },
     gstInclusive: { type: Boolean, default: true },
     createdBy: { type: String, trim: true },
